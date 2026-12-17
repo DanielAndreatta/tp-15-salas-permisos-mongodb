@@ -50,6 +50,11 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function mostrarEdicion(req, res) {
+    await servicioReservas.comprobarPropiedad(
+      req.params.id,
+      req.session.usuario.id,
+    );
+
     const reserva = await servicioReservas.obtenerPorId(req.params.id);
 
     if (!reserva) {
@@ -68,6 +73,11 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function guardarEdicion(req, res) {
+    await servicioReservas.comprobarPropiedad(
+      req.params.id,
+      req.session.usuario.id,
+    );
+
     const reserva = await servicioReservas.obtenerPorId(req.params.id);
     if (!reserva) {
       return res.status(404).render("no-encontrado", {
@@ -143,6 +153,7 @@ function crearControladorReservas(servicioReservas) {
     const actualizado = await servicioReservas.reemplazar(
       reserva.id,
       reemplazo,
+      req.session.usuario.id,
     );
 
     if (!actualizado) {
@@ -344,7 +355,10 @@ function crearControladorReservas(servicioReservas) {
   // NUEVOS CONTROLADORES TP09
 
   async function eliminarApi(req, res) {
-    const eliminado = await servicioReservas.eliminar(req.params.id);
+    const eliminado = await servicioReservas.eliminar(
+      req.params.id,
+      req.session.usuario.id,
+    );
     if (!eliminado) {
       return res.status(404).json({ error: "Recurso no encontrado." });
     }
@@ -355,6 +369,7 @@ function crearControladorReservas(servicioReservas) {
     const reserva = await servicioReservas.reemplazar(
       req.params.id,
       req.cambiosValidos,
+      req.session.usuario.id,
     );
     if (!reserva) {
       return res.status(404).json({ error: "Recurso no encontrado." });
@@ -375,6 +390,11 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function mostrarEliminacion(req, res) {
+    await servicioReservas.comprobarPropiedad(
+      req.params.id,
+      req.session.usuario.id,
+    );
+
     const reserva = await servicioReservas.obtenerPorId(req.params.id);
     if (!reserva) {
       return res.status(404).render("no-encontrado", {
@@ -391,6 +411,11 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function eliminarWeb(req, res) {
+    await servicioReservas.comprobarPropiedad(
+      req.params.id,
+      req.session.usuario.id,
+    );
+
     const reserva = await servicioReservas.obtenerPorId(req.params.id);
     if (!reserva) {
       return res.status(404).render("no-encontrado", {
@@ -409,7 +434,10 @@ function crearControladorReservas(servicioReservas) {
       });
     }
 
-    const eliminado = await servicioReservas.eliminar(reserva.id);
+    const eliminado = await servicioReservas.eliminar(
+      reserva.id,
+      req.session.usuario.id,
+    );
     if (!eliminado) {
       return res.status(404).render("no-encontrado", {
         titulo: "Recurso no encontrado",
