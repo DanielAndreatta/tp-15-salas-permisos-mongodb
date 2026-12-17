@@ -35,6 +35,32 @@ function escaparTexto(texto) {
 }
 
 function crearServicioReservasMongo() {
+  async function comprobarPropiedad(id, usuarioId) {
+    comprobarId(id);
+    if (!mongoose.isObjectIdOrHexString(usuarioId)) {
+      const error = new Error("Iniciá sesión para continuar.");
+      error.estadoPermiso = 401;
+      throw error;
+    }
+
+    const documento = await Reserva.findById(id).lean();
+    if (!documento) {
+      const error = new Error("El registro no existe.");
+      error.estadoPermiso = 404;
+      throw error;
+    }
+
+    if (documento.propietario?.toString() !== usuarioId) {
+      const error = new Error(
+        "Solo la cuenta creadora puede realizar esta acción.",
+      );
+      error.estadoPermiso = 403;
+      throw error;
+    }
+
+    return documento;
+  }
+
   // --- Funciones previas (Listar, Contar, Obtener, Crear) ---
   async function listar(sala) {
     const filtro = {};
@@ -62,7 +88,6 @@ function crearServicioReservasMongo() {
 
   async function crear(datos, usuarioId) {
     comprobarId(usuarioId);
-    // Mongoose se encarga de aplicar el default "pendiente" al estado
     const documento = await Reserva.create({
       propietario: usuarioId,
       estudiante: datos.estudiante,
@@ -75,10 +100,11 @@ function crearServicioReservasMongo() {
     return representarReserva(documento);
   }
 
+  // NUEVAS FUNCIONES TP09
+
   async function reemplazar(id, datos) {
     comprobarId(id);
 
-    // PUT exige los 7 campos editables.
     const reemplazo = {
       estudiante: datos.estudiante,
       email: datos.email,
@@ -97,11 +123,11 @@ function crearServicioReservasMongo() {
     return documento ? representarReserva(documento) : null;
   }
 
-  async function actualizar(id, datos) {
-    comprobarId(id);
+  async function actualizar(id, datos, usuarioId) {
+    await comprobarPropiedad(id, usuarioId);
 
     const cambios = {};
-    // PATCH admite cambiar solo "personas" o "estado" en este TP
+    // PATCH admite cambiar solo "personas" o "estado"
     for (const campo of ["personas", "estado"]) {
       if (Object.hasOwn(datos, campo)) {
         cambios[campo] = datos[campo];
@@ -115,7 +141,7 @@ function crearServicioReservasMongo() {
     }
 
     const documento = await Reserva.findOneAndUpdate(
-      { _id: id },
+      { _id: id, propietario: usuarioId },
       { $set: cambios },
       { runValidators: true, returnDocument: "after", upsert: false },
     );
@@ -199,6 +225,7 @@ function crearServicioReservasMongo() {
   }
 
   return {
+    comprobarPropiedad,
     listar,
     contar,
     obtenerPorId,

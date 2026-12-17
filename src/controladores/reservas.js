@@ -156,6 +156,11 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function mostrarCambioEstado(req, res) {
+    await servicioReservas.comprobarPropiedad(
+      req.params.id,
+      req.session.usuario.id,
+    );
+
     const reserva = await servicioReservas.obtenerPorId(req.params.id);
     if (!reserva) {
       return res.status(404).render("no-encontrado", {
@@ -173,6 +178,11 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function guardarCambioEstado(req, res) {
+    await servicioReservas.comprobarPropiedad(
+      req.params.id,
+      req.session.usuario.id,
+    );
+
     const reserva = await servicioReservas.obtenerPorId(req.params.id);
     if (!reserva) {
       return res.status(404).render("no-encontrado", {
@@ -201,7 +211,11 @@ function crearControladorReservas(servicioReservas) {
     res.locals.formularioParcial = { id: reserva.id, valores };
 
     const cambios = { estado: valores.estado };
-    const actualizado = await servicioReservas.actualizar(reserva.id, cambios);
+    const actualizado = await servicioReservas.actualizar(
+      reserva.id,
+      cambios,
+      req.session.usuario.id,
+    );
 
     if (!actualizado) {
       return res.status(404).render("no-encontrado", {
@@ -352,6 +366,7 @@ function crearControladorReservas(servicioReservas) {
     const reserva = await servicioReservas.actualizar(
       req.params.id,
       req.cambiosValidos,
+      req.session.usuario.id,
     );
     if (!reserva) {
       return res.status(404).json({ error: "Recurso no encontrado." });
