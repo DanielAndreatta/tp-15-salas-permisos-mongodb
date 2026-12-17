@@ -16,13 +16,9 @@ function crearControladorReservas(servicioReservas) {
   // CONTROLADORES HTML (Sitio Web)
 
   async function listar(req, res) {
-    // 1. Leemos y validamos lo que viene en la URL
     const criterios = leerCriterios(req.query);
-
-    // 2. Buscamos usando nuestro nuevo servicio
     const resultado = await servicioReservas.buscar(criterios);
 
-    // 3. Función auxiliar para armar los links de paginación
     function enlacePagina(pagina) {
       const parametros = new URLSearchParams({
         q: criterios.q,
@@ -34,13 +30,12 @@ function crearControladorReservas(servicioReservas) {
       return `/reservas?${parametros.toString()}`;
     }
 
-    // 4. Renderizamos la vista pasando todos los datos
     res.render("reservas/lista", {
       titulo: "Reservas de Salas",
-      reservas: resultado.datos, // Los datos de esta página
-      criterios, // Para rellenar el formulario
-      resultado, // Metadatos (total, paginas, etc.)
-      enlacePagina, // Para los botones Siguiente/Anterior
+      reservas: resultado.datos,
+      criterios,
+      resultado,
+      enlacePagina,
     });
   }
 
@@ -68,12 +63,11 @@ function crearControladorReservas(servicioReservas) {
       titulo: "Editar reserva",
       error: null,
       id: reserva.id,
-      valores: reserva, // Pasamos todos los datos actuales
+      valores: reserva,
     });
   }
 
   async function guardarEdicion(req, res) {
-    // 1. Verificamos que la reserva aún exista
     const reserva = await servicioReservas.obtenerPorId(req.params.id);
     if (!reserva) {
       return res.status(404).render("no-encontrado", {
@@ -84,7 +78,6 @@ function crearControladorReservas(servicioReservas) {
 
     const datos = req.body ?? {};
 
-    // 2. Extraemos todos como texto
     const valores = {
       estudiante: typeof datos.estudiante === "string" ? datos.estudiante : "",
       email: typeof datos.email === "string" ? datos.email : "",
@@ -110,11 +103,9 @@ function crearControladorReservas(servicioReservas) {
       if (!permitidos.includes(campo)) hayCamposExtra = true;
     }
 
-    // 3. Convertimos 'personas' a número validando que no esté vacío
     const personasParseado =
       valores.personas.trim() === "" ? NaN : Number(valores.personas);
 
-    // 4. Validación estricta del formulario
     if (
       hayCamposExtra ||
       !valores.estudiante.trim() ||
@@ -128,7 +119,6 @@ function crearControladorReservas(servicioReservas) {
       personasParseado < 1 ||
       personasParseado > 6
     ) {
-      // Si algo falla, devolvemos el HTML 400 con los valores conservados
       return res.status(400).render("reservas/editar", {
         titulo: "Editar reserva",
         error:
@@ -138,7 +128,6 @@ function crearControladorReservas(servicioReservas) {
       });
     }
 
-    // 5. Preparamos el reemplazo recortando espacios
     const reemplazo = {
       estudiante: valores.estudiante.trim(),
       email: valores.email.trim(),
@@ -149,10 +138,8 @@ function crearControladorReservas(servicioReservas) {
       estado: valores.estado.trim(),
     };
 
-    // Guardamos el contexto para el manejador de errores
     res.locals.formularioEdicion = { id: reserva.id, valores };
 
-    // 6. Usamos el MISMO servicio que usa el PUT de la API
     const actualizado = await servicioReservas.reemplazar(
       reserva.id,
       reemplazo,
@@ -165,7 +152,6 @@ function crearControladorReservas(servicioReservas) {
       });
     }
 
-    // 7. Redirigimos al detalle con código 303 (See Other)
     res.redirect(303, `/reservas/${actualizado.id}`);
   }
 
@@ -203,7 +189,6 @@ function crearControladorReservas(servicioReservas) {
     const campoValido =
       valores.estado === "pendiente" || valores.estado === "confirmada";
 
-    // Rechazar vacío, opciones inventadas, campos extra y repetidos
     if (Object.keys(datos).length !== 1 || !campoValido) {
       return res.status(400).render("reservas/estado", {
         titulo: "Cambiar estado",
@@ -213,13 +198,9 @@ function crearControladorReservas(servicioReservas) {
       });
     }
 
-    // Guardamos contexto para el manejador de errores de Mongoose
     res.locals.formularioParcial = { id: reserva.id, valores };
 
-    // Construimos el parche SÓLO con el estado
     const cambios = { estado: valores.estado };
-
-    // Usamos ACTUALIZAR (no reemplazar)
     const actualizado = await servicioReservas.actualizar(reserva.id, cambios);
 
     if (!actualizado) {
@@ -247,7 +228,7 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function crear(req, res) {
-    await servicioReservas.crear(req.reservaValidada);
+    await servicioReservas.crear(req.reservaValidada, req.session.usuario.id);
     res.redirect("/reservas");
   }
 
@@ -259,7 +240,7 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function listarApi(req, res) {
-    const permitidos = ["sala", "orden", "pagina", "limite"]; // <-- Ampliado
+    const permitidos = ["sala", "orden", "pagina", "limite"];
 
     for (const campo of Object.keys(req.query)) {
       if (!permitidos.includes(campo)) {
@@ -288,12 +269,10 @@ function crearControladorReservas(servicioReservas) {
       }
     }
 
-    // Paginación: Valores por defecto
     let pagina = 1;
     let limite = 2;
 
     if (req.query.pagina !== undefined) {
-      // Validamos que no llegue repetido como arreglo
       if (typeof req.query.pagina !== "string") {
         return res
           .status(400)
@@ -323,7 +302,6 @@ function crearControladorReservas(servicioReservas) {
       limite = l;
     }
 
-    // Enviamos los 4 argumentos al servicio
     const resultado = await servicioReservas.consultar(
       sala,
       orden,
@@ -342,8 +320,10 @@ function crearControladorReservas(servicioReservas) {
   }
 
   async function crearApi(req, res) {
-    const reserva = await servicioReservas.crear(req.reservaValidada);
-    // Retornamos 201 Created y la cabecera Location con la ruta de la nueva reserva
+    const reserva = await servicioReservas.crear(
+      req.reservaValidada,
+      req.session.usuario.id,
+    );
     res.location(`/api/reservas/${reserva.id}`).status(201).json(reserva);
   }
 
@@ -406,7 +386,6 @@ function crearControladorReservas(servicioReservas) {
 
     const datos = req.body ?? {};
 
-    // Validación estricta: SOLO debe llegar "confirmar=si"
     if (Object.keys(datos).length !== 1 || datos.confirmar !== "si") {
       return res.status(400).render("reservas/eliminar", {
         titulo: "Confirmar eliminación",
@@ -415,7 +394,6 @@ function crearControladorReservas(servicioReservas) {
       });
     }
 
-    // Ejecutamos el borrado físico en la BD
     const eliminado = await servicioReservas.eliminar(reserva.id);
     if (!eliminado) {
       return res.status(404).render("no-encontrado", {
@@ -424,7 +402,6 @@ function crearControladorReservas(servicioReservas) {
       });
     }
 
-    // Redirigimos al catálogo general (el detalle ya no existe)
     res.redirect(303, "/reservas");
   }
 
