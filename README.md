@@ -1,100 +1,132 @@
-# Trabajo Práctico 14 - Autenticación, sesiones y protección de escrituras desde la web y la API
+# Reserva de Salas — TP 15 (Propiedad, Privacidad, CSRF, Rate Limit y Cabeceras)
 
-## 1. Preparación, Continuidad con TP 13 y Entorno
+Aplicación web y API REST construida con **Node.js**, **Express**, **MongoDB**, **Mongoose** y **EJS** para la gestión de reservas de salas, extendida en el TP 15 con control de acceso basado en propiedad (`propietario`), lectura privada de la cuenta creadora mediante `populate`, protección CSRF ligada a la sesión, limitación de intentos de inicio de sesión y cabeceras HTTP de seguridad con `helmet`.
 
-Este proyecto parte directamente de la base funcional del **Trabajo Práctico 13** (conservando los campos del modelo, vistas EJS, el CRUD completo, la búsqueda literal `q` con escape de expresiones regulares, el filtro exacto por `sala`, el ordenamiento con desempate por `_id` y la paginación).
+## Instalación y puesta en marcha
 
-Sobre esa base, el **TP 14** incorpora registro de usuarios, inicio y cierre de sesión persistente en MongoDB mediante cookies `HttpOnly`, actualización dinámica de vistas según el estado de sesión y protección de operaciones de escritura sobre reservas, compartiendo servicios entre la Web y la API.
+### 1. Instalar dependencias
 
-* **Node.js**: >= 22.13.0
-* **Dependencias principales**: `bcryptjs` (hash con costo 12), `express-session` y `connect-mongo` (reutilizando el cliente de Mongoose ya conectado).
-* **Base de Datos**: MongoDB Atlas, clúster gratuito Free (M0).
-  * **Base**: `reservas_salas_u14` (sin semilla destructiva en el arranque; la conexión y los índices se preparan antes de abrir el puerto).
-  * **Colecciones**: `reservas` (continuidad TP 13), `usuarios` (índice único en `email`) y `sesiones` (gestionada por `connect-mongo`).
+```bash
+npm install
+npm install helmet@8.3.0 express-rate-limit@8.7.5
+```
 
-### Configuración privada (`.env.example` y `.env`)
-El repositorio incluye `.env.example` únicamente con marcadores no sensibles y mantiene `.env` fuera del control de versiones mediante `.gitignore`. Variables requeridas:
-* `PORT`: Puerto de escucha (ej. `3000`).
-* `NODE_ENV`: Entorno de ejecución (`development` o `production`; activa `secure` en la cookie cuando corresponde).
-* `MONGODB_URI`: Cadena de conexión a MongoDB Atlas apuntando a la base `reservas_salas_u14` (marcador de ejemplo en `.env.example`).
-* `SESSION_SECRET`: Vacío en `.env.example`. En `.env` local debe completarse con una clave aleatoria de al menos 32 caracteres.
+### 2. Variables de entorno
 
-### Instalación, verificación y arranque reproducible
-1. **Instalar dependencias exactas**:
-   ```bash
-   npm ci
-   ```
-2. **Preparar variables de entorno**:
-   Copiar `.env.example` a `.env` y completar `MONGODB_URI` (apuntando a `reservas_salas_u14`) y `SESSION_SECRET`.
-3. **Ejecutar controles de código (lint/formato)**:
-   ```bash
-   npm run check
-   ```
-4. **Comprobar conexión a MongoDB Atlas**:
-   ```bash
-   node --env-file=.env scripts/comprobar-conexion.js
-   ```
-5. **Iniciar la aplicación**:
-   ```bash
-   npm run start:local
-   ```
-   *(Equivalente a `node --env-file=.env src/index.js`)*
+Configurá las variables necesarias en tu entorno o archivo de configuración local (sin subir credenciales ni secretos reales al repositorio):
 
----
+* **`MONGODB_URI`:** Cadena de conexión a MongoDB apuntando a la base **`reservas_salas_u15`** (por ejemplo, `mongodb://127.0.0.1:27017/reservas_salas_u15`).
+* **`PORT`:** Puerto HTTP en el que escucha el servidor (si aplica en tu configuración local).
+* **Secreto de sesión:** Clave usada para firmar las cookies de sesión en la configuración de sesiones (`config/sesion.js`).
 
-## 2. Contratos y Rutas Compartidas
+### 3. Ejecución y verificaciones
 
-La aplicación expone endpoints para Web y API que comparten la validación de credenciales, el almacenamiento de usuarios y la sesión en MongoDB mediante la cookie `reservas.sid` (1 hora, `HttpOnly`, `SameSite: "lax"`, `secure` en producción):
+```bash
+npm run start:local
+npm run check
+npm audit
+```
 
-### Autenticación (`/auth` y `/api/auth`)
-* **Registro**: `GET /auth/registro` (Web) | `POST /auth/registro` y `POST /api/auth/registro`. Requiere `email` válido (único, normalizado con `trim` y minúsculas) y `clave` de entre 12 caracteres y 72 bytes (sin recortar espacios). Responde `201` sin iniciar sesión automáticamente.
-* **Ingreso (Login)**: `GET /auth/login` (Web) | `POST /auth/login` y `POST /api/auth/login`. Verifica credenciales con `bcrypt.compare`, regenera el ID de sesión (`req.session.regenerate`), guarda únicamente `{ id, email }` y espera `req.session.save` antes de emitir la cookie `reservas.sid`.
-* **Consulta de sesión**: `GET /api/auth/sesion` devuelve `200` con `{ usuario }` si hay sesión activa o `401` si no la hay. En la Web, `res.locals.usuario` actualiza el encabezado dinámicamente con cabecera `Cache-Control: no-store`.
-* **Salida (Logout)**: `POST /auth/salir` y `POST /api/auth/salir`. Destruye el documento en `sesiones` (`req.session.destroy`) y limpia la cookie `reservas.sid` (`res.clearCookie`), conservando la cuenta en `usuarios`.
+## Base de datos (`reservas_salas_u15`) y modelo `Reserva`
 
-### Protección de Reservas (`/reservas` y `/api/reservas`)
-* **Lecturas públicas**: `GET /reservas`, `GET /reservas/:id`, `GET /api/reservas`, `GET /api/reservas/consulta` y `GET /api/reservas/:id` siguen accesibles sin sesión (manteniendo todos los criterios `q`, `sala`, `orden`, `pagina` y `limite` del TP 13).
-* **Escrituras protegidas (`exigirSesion`)**:
-  * **Web**: `GET/POST /reservas/nueva`, `GET/POST /reservas/:id/editar`, `GET/POST /reservas/:id/estado` y `GET/POST /reservas/:id/eliminar` ejecutan `exigirSesion` antes de los controladores y redirigen con `303` a `/auth/login` si no hay sesión. Los enlaces de escritura se ocultan en las vistas cuando `usuario` es `null`.
-  * **API**: `POST /api/reservas`, `PUT /api/reservas/:id`, `PATCH /api/reservas/:id` y `DELETE /api/reservas/:id` ejecutan `exigirSesion` antes de las validaciones y responden `401` JSON si no hay sesión activa.
+El proyecto opera sobre la base de datos **`reservas_salas_u15`** y la colección `reservas`:
 
----
+* **`propietario`:** Campo `ObjectId` con `ref: "Usuario"`, `required: true` e `immutable: true`. Se asigna automáticamente desde la sesión del usuario autenticado (`req.session.usuario.id`) al crear una reserva y no se acepta ni sobrescribe desde el cuerpo enviado por el cliente.
+* **Campos de negocio:** `estudiante`, `email`, `sala` (`"Sala Norte"`, `"Sala Sur"`, `"Sala Multimedia"`), `fecha`, `turno` (`"Mañana"`, `"Tarde"`, `"Noche"`), `personas` (entero entre `1` y `6`) y `estado` (`"pendiente"` por defecto o `"confirmada"`).
 
-## 3. Aspectos Conceptuales de Seguridad y Sesión
+## Reglas de propiedad y manejo de permisos
 
-* **Colecciones `usuarios` vs. `sesiones`**: En `usuarios` se persiste de forma permanente solo el `email` normalizado y `claveHash` (oculto por defecto con `select: false`; nunca se guarda la contraseña en texto plano). En `sesiones` se guardan los registros temporales de cada sesión vigente con su expiración y los datos públicos del usuario (`{ id, email }`).
-* **Verificación con `bcrypt.compare`**: No se comparan dos hashes nuevos porque `bcrypt` genera una *sal* (*salt*) aleatoria distinta en cada ejecución; `bcrypt.compare` extrae la sal del hash guardado y comprueba si corresponde a la contraseña ingresada.
-* **Cookie `reservas.sid`**: Solo transporta el identificador firmado de la sesión (sin contraseñas ni datos sensibles) y está protegida con `httpOnly: true` y `sameSite: "lax"`.
-* **Separación de registro e ingreso e invalidación al salir**: Crear una cuenta no inicia sesión automáticamente para mantener desacoplada el alta de la emisión de credenciales; al cerrar sesión se elimina únicamente el registro temporal en `sesiones` y la cookie del cliente, dejando intacta la cuenta en `usuarios`.
+La validación de propiedad se centraliza en `comprobarPropiedad(id, usuarioId)` dentro de `src/servicios/reservas-mongo.js`:
 
----
+1. Valida el formato del `id` de la reserva y de `usuarioId`.
+2. Si no hay sesión o el identificador de usuario no es válido, lanza un error con `estadoPermiso = 401` (*"Iniciá sesión para continuar."*).
+3. Si la reserva no existe, lanza un error con `estadoPermiso = 404` (*"El registro no existe."*).
+4. Si `documento.propietario` no coincide con `usuarioId`, lanza un error con `estadoPermiso = 403` (*"Solo la cuenta creadora puede realizar esta acción."*).
 
-## 4. Procedimiento Reproducible de Prueba: Rechazo sin Modificación y Cookies Independientes
+### Operaciones protegidas
 
-Para comprobar de forma reproducible que las sesiones de **Navegador** y **Postman** son independientes y que los rechazos no alteran MongoDB:
+* **Cambios parciales (`PATCH /api/reservas/:id`, `GET /reservas/:id/estado`, `POST /reservas/:id/estado`):** Verifican propiedad en el servicio y filtran por `{ _id: id, propietario: usuarioId }`.
+* **Reemplazo completo (`PUT /api/reservas/:id`, `GET /reservas/:id/editar`, `POST /reservas/:id/editar`):** Verifican propiedad, conservan `propietario: usuarioId` en el documento de reemplazo y filtran por `{ _id: id, propietario: usuarioId }`.
+* **Eliminación (`DELETE /api/reservas/:id`, `GET /reservas/:id/eliminar`, `POST /reservas/:id/eliminar`):** Verifican propiedad y eliminan únicamente si coinciden `_id` y `propietario`.
 
-1. **Verificar estado inicial (lectura pública)**: Ejecutar `GET /api/reservas/consulta` (o abrir `GET /reservas`) y anotar la cantidad total de reservas (`total`).
-2. **Cookies independientes**: Iniciar sesión en el **navegador** con un usuario ficticio (ej. `usuario@ejemplo.com`). Comprobar que el navegador muestra el email en el encabezado, mientras que en **Postman** (sin haber hecho login allí) `GET /api/auth/sesion` sigue devolviendo `401` porque cada cliente almacena su propia cookie `reservas.sid`.
-3. **Intentos sin sesión en Postman**: Enviar `POST /api/reservas`, `PUT /api/reservas/:id`, `PATCH /api/reservas/:id` y `DELETE /api/reservas/:id` sin cookie. Verificar respuesta `401 Unauthorized` en JSON.
-4. **Intentos sin sesión en Navegador (ventana de incógnito)**: Acceder a `GET /reservas/nueva` (o enviar un `POST` sin cookie). Verificar redirección `303` hacia `/auth/login` sin guardado ni replay automático del formulario.
-5. **Confirmar ausencia de efectos**: Repetir `GET /api/reservas/consulta` y comprobar que el `total` y el contenido de las reservas existentes permanecen idénticos.
+El middleware centralizado `src/middleware/errores.js` captura los errores con `estadoPermiso` (`401`, `403`, `404`) y responde en JSON para rutas `/api/` o renderiza la vista correspondiente con el código de estado HTTP en la web.
 
----
+## Privacidad en el listado y lectura privada del autor (`populate`)
 
-## 5. Matriz de Pruebas Ejecutadas
+* **Catálogo / listado general (`GET /reservas`, `GET /api/reservas`, `GET /api/reservas/consulta`):** No expone hashes de contraseña ni publica correos de cuentas de usuario en las tarjetas del listado.
+* **Acciones en el detalle (`views/reservas/detalle.ejs`):** Los enlaces de gestión (ver cuenta creadora, editar, cambiar estado y eliminar) solo se muestran cuando `usuario && usuario.id === reserva.propietario`.
+* **Lectura privada del autor (`GET /reservas/:id/autor` y `GET /api/reservas/:id/autor`):** Requieren sesión (`exigirSesion`), validan `comprobarPropiedad(id, usuarioId)` y consultan:
 
-*(Todas las pruebas se documentan con datos ficticios, sin exponer contraseñas, hashes, cookies ni secretos.)*
+```javascript
+const documento = await Reserva.findOne({
+  _id: id,
+  propietario: usuarioId,
+})
+  .populate("propietario", "email")
+  .lean();
+```
 
-| Caso de Prueba | Canal (Web / Postman) | Resultado Esperado | Resultado Observado |
+Solo se proyecta `email` (y el `_id` de la cuenta), devolviendo `{ autor: { id, email } }` en la API o renderizando `views/reservas/autor.ejs` en la web, sin exponer `claveHash`.
+
+## Protección CSRF ligada a la sesión
+
+Implementada en `src/middleware/csrf.js` y montada en `src/app.js` tras la sesión y `compartirUsuario`:
+
+* Genera un token aleatorio de 32 bytes en hexadecimal (`req.session.csrfToken`) y lo expone en `res.locals.csrfToken`.
+* Permite los métodos seguros `GET`, `HEAD` y `OPTIONS`.
+* Para métodos de escritura (`POST`, `PUT`, `PATCH`, `DELETE`), compara el token recibido mediante `crypto.timingSafeEqual`:
+  * **Sitio web:** Lee `req.body._csrf` (enviado mediante `<input type="hidden" name="_csrf" value="<%= csrfToken %>">` en los formularios `POST`) y elimina `req.body._csrf` tras validarlo para no alterar los validadores del recurso.
+  * **API (`/api/...`):** Lee el encabezado `X-CSRF-Token`. El cliente puede obtener el token vigente de la sesión consultando `GET /api/auth/csrf`.
+* Si el token falta, no tiene formato válido o no coincide, responde `403`.
+* Al iniciar o cerrar sesión (cuando cambia o se destruye la sesión), se debe obtener o usar el token correspondiente a la sesión activa.
+
+## Límite de intentos de login y cabeceras con `helmet`
+
+* **Rate limit en login (`src/middleware/limite-ingreso.js`):** Configurado con `express-rate-limit@8.7.5` y aplicado en `POST /auth/login` y `POST /api/auth/login`. Ante un exceso de intentos en la ventana definida, responde con estado `429` (JSON en `/api/` y vista de login en web).
+* **Cabeceras de seguridad (`helmet@8.3.0`):** Montado en `src/app.js` para añadir cabeceras defensivas estándar en las respuestas HTTP.
+
+## Matriz de pruebas
+
+Para verificar todos los requisitos del TP 15, utilizá **dos cuentas distintas** (Cuenta A: creadora/dueña y Cuenta B: no dueña) y al menos **4 reservas** (2 por cuenta), más una reserva descartable para probar eliminación.
+
+### 1. Propiedad, permisos y `populate`
+
+| Caso | Actor / Sesión | Solicitud | Resultado esperado | Estado |
+| :--- | :--- | :--- | :--- | :--- |
+| Lectura pública del listado | Sin sesión / Cualquier cuenta | `GET /reservas` y `GET /api/reservas` | `200`, sin exponer `claveHash` ni emails de cuentas | [ ] |
+| Detalle como propietario | Cuenta A (dueña) | `GET /reservas/:idA` | `200`, muestra enlaces de editar, estado, eliminar y ver autor | [ ] |
+| Detalle como otra cuenta | Cuenta B (no dueña) | `GET /reservas/:idA` | `200`, oculta acciones de gestión y enlace de autor | [ ] |
+| Ver autor (dueño) | Cuenta A (dueña) | `GET /api/reservas/:idA/autor` | `200`, `{ autor: { id, email } }` sin `claveHash` | [ ] |
+| Ver autor (no dueño) | Cuenta B (no dueña) | `GET /api/reservas/:idA/autor` | `403`, acceso denegado | [ ] |
+| Ver autor (sin sesión) | Sin sesión | `GET /api/reservas/:idA/autor` | `401`, requiere iniciar sesión | [ ] |
+| Cambio parcial (no dueño) | Cuenta B (no dueña) | `PATCH /api/reservas/:idA` | `403`, datos sin modificar | [ ] |
+| Reemplazo completo (no dueño) | Cuenta B (no dueña) | `PUT /api/reservas/:idA` | `403`, datos sin modificar | [ ] |
+| Eliminación (no dueño) | Cuenta B (no dueña) | `DELETE /api/reservas/:idA` | `403`, reserva sigue existiendo | [ ] |
+| Reemplazo completo (dueño) | Cuenta A (dueña) | `PUT /api/reservas/:idA` | `200`, actualiza campos y conserva `propietario` | [ ] |
+| Eliminación (dueño) | Cuenta A (dueña) | `DELETE /api/reservas/:idDescartable` | `204`, reserva eliminada | [ ] |
+| Reserva inexistente | Cuenta A | `PATCH /api/reservas/:idInexistente` | `404`, recurso no encontrado | [ ] |
+
+### 2. Protección CSRF (Web y API)
+
+| Caso | Canal | Acción | Resultado esperado | Estado |
+| :--- | :--- | :--- | :--- | :--- |
+| Obtener token CSRF | API | `GET /api/auth/csrf` | `200`, devuelve `{ csrfToken }` | [ ] |
+| Escritura sin token | API | `POST / PUT / PATCH / DELETE` sin `X-CSRF-Token` | `403`, solicitud rechazada | [ ] |
+| Escritura con token válido | API | `POST / PUT / PATCH / DELETE` con `X-CSRF-Token` vigente | `200` / `201` / `204` | [ ] |
+| Formulario sin `_csrf` | Web | Quitar `<input type="hidden" name="_csrf">` en DevTools y enviar `POST` | `403`, cambios no guardados | [ ] |
+| Formulario con `_csrf` válido | Web | Enviar formulario normal de login/edición/estado | Operación exitosa (`303` / `200`) | [ ] |
+
+### 3. Rate Limiting y Cabeceras (`helmet`)
+
+| Caso | Solicitud | Resultado esperado | Estado |
 | :--- | :--- | :--- | :--- |
-| **Registro Válido** | Web (`/auth/registro`) y Postman (`POST /api/auth/registro`) | `201 Created`, cuenta guardada en `usuarios` con `claveHash`, sin iniciar sesión. | `201 Created`. Usuario creado con `claveHash` oculto; no se emitió cookie de sesión. |
-| **Registro Duplicado** | Postman (`POST /api/auth/registro` con mayúsculas/espacios) | `409 Conflict` por índice único en `email`. | `409 Conflict`. No se duplicó el documento en `usuarios`. |
-| **Clave Inválida** | Web y Postman (< 12 caracteres o > 72 bytes) | `400 Bad Request`, sin guardar en BD y sin repoblar clave en el form. | `400 Bad Request` con mensaje de validación; el formulario web no repuso la clave. |
-| **Login Fallido** | Web y Postman (email válido + clave incorrecta) | `401 Unauthorized` genérico, sin cookie. | `401 Unauthorized` (`"Email o contraseña incorrectos."`), sin emitir `reservas.sid`. |
-| **Login Exitoso** | Web y Postman (credenciales válidas) | Regenera sesión, guarda en `sesiones`, envía `reservas.sid`; Web `303` a `/reservas`, API `200`. | Web redirigió `303` a `/reservas` mostrando el email; API retornó `200` con `{ id, email }`. |
-| **Cookies Independientes** | Navegador con sesión + Postman sin sesión | Navegador autenticado (`200` / encabezado con email); Postman sin sesión (`401`). | Confirmado: las cookies de navegador y Postman operan de forma independiente. |
-| **Persistencia tras Reinicio** | Web y Postman tras reiniciar Node (mismo `SESSION_SECRET` y BD) | La sesión activa sigue vigente desde MongoDB. | Tras reiniciar Node, la sesión continuó activa sin requerir nuevo login. |
-| **Lecturas sin Sesión** | Navegador (incógnito) y Postman sin cookie | `200 OK` en listados, filtros `q`/`sala`, orden, paginación y detalle; enlaces de escritura ocultos en Web. | `200 OK` en `GET /reservas` y `GET /api/reservas/consulta`; botones de escritura ocultos sin sesión. |
-| **Escrituras sin Sesión (Rechazo)** | Navegador (incógnito) y Postman sin cookie | Web `303` a `/auth/login`; API `401 JSON`; sin cambios en MongoDB. | Web redirigió `303` a `/auth/login`; Postman recibió `401` en `POST`/`PUT`/`PATCH`/`DELETE`. Total sin cambios. |
-| **Escrituras y Errores con Sesión** | Navegador y Postman con cookie activa | Alta/edición/estado/baja permitidas; `400` con datos inválidos y `404` con ID inexistente. | Operaciones exitosas (`201`/`200`/`303`). Se respetaron las validaciones `400` y `404`. |
-| **Cierre de Sesión** | Web (`POST /auth/salir`) y Postman (`POST /api/auth/salir`) | Destruye sesión en `sesiones` y limpia `reservas.sid`; Web `303` a login, API `204` vacío y luego `401` en `/sesion`. | Web redirigió `303` a `/auth/login`; Postman recibió `204` y `401` al consultar `GET /api/auth/sesion`. La cuenta permaneció en `usuarios`. |
+| Exceso de intentos de login (API) | Enviar `POST /api/auth/login` superando el límite de la ventana | `429`, mensaje JSON de demasiados intentos | [ ] |
+| Exceso de intentos de login (Web) | Enviar `POST /auth/login` superando el límite de la ventana | `429`, renderiza vista de login con error | [ ] |
+| Cabeceras HTTP de seguridad | `GET /` o `GET /api/reservas` | Incluye cabeceras de `helmet` (ej. `X-Content-Type-Options: nosniff`) | [ ] |
+
+## Auditoría de dependencias (`npm audit`)
+
+Antes de la entrega, ejecutá `npm audit` en el directorio del proyecto para verificar el estado de los paquetes instalados:
+
+* Registrá en esta sección si `npm audit` reporta **0 vulnerabilidades** o si aparece algún hallazgo en dependencias transitivas, indicando su nivel de severidad y si corresponde a entorno de desarrollo o producción.
+* Evitá ejecutar `npm audit fix --force` sin revisar compatibilidad de versiones con Express, Mongoose y las dependencias requeridas por el TP.
