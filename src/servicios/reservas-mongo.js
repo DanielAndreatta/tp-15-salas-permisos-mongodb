@@ -61,6 +61,24 @@ function crearServicioReservasMongo() {
     return documento;
   }
 
+  async function obtenerAutor(id, usuarioId) {
+    await comprobarPropiedad(id, usuarioId);
+
+    const documento = await Reserva.findOne({
+      _id: id,
+      propietario: usuarioId,
+    })
+      .populate("propietario", "email")
+      .lean();
+
+    if (!documento?.propietario) return null;
+
+    return {
+      id: documento.propietario._id.toString(),
+      email: documento.propietario.email,
+    };
+  }
+
   // --- Funciones previas (Listar, Contar, Obtener, Crear) ---
   async function listar(sala) {
     const filtro = {};
@@ -100,10 +118,11 @@ function crearServicioReservasMongo() {
     return representarReserva(documento);
   }
 
+  // NUEVAS FUNCIONES TP09
+
   async function reemplazar(id, datos, usuarioId) {
     await comprobarPropiedad(id, usuarioId);
 
-    // PUT exige los 7 campos editables y conserva propietario.
     const reemplazo = {
       propietario: usuarioId,
       estudiante: datos.estudiante,
@@ -131,7 +150,6 @@ function crearServicioReservasMongo() {
     await comprobarPropiedad(id, usuarioId);
 
     const cambios = {};
-    // PATCH admite cambiar solo "personas" o "estado"
     for (const campo of ["personas", "estado"]) {
       if (Object.hasOwn(datos, campo)) {
         cambios[campo] = datos[campo];
@@ -233,6 +251,7 @@ function crearServicioReservasMongo() {
 
   return {
     comprobarPropiedad,
+    obtenerAutor,
     listar,
     contar,
     obtenerPorId,

@@ -16,6 +16,9 @@ function crearRouterAuth() {
 function crearRouterAuthApi() {
   const router = express.Router();
   router.get("/sesion", auth.verSesion);
+  router.get("/csrf", (req, res) => {
+    res.json({ csrfToken: req.session.csrfToken });
+  });
   router.post("/registro", auth.registrar);
   router.post("/login", auth.ingresar);
   // Cierre de sesión por POST en la API

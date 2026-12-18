@@ -13,6 +13,7 @@ function crearRouterReservas(controladorReservas) {
 
   router.get("/", controladorReservas.listar);
   router.get("/nueva", exigirSesion, controladorReservas.mostrarFormulario);
+  router.get("/:id/autor", exigirSesion, controladorReservas.mostrarAutor);
   router.get("/:id/editar", exigirSesion, controladorReservas.mostrarEdicion);
   router.post("/:id/editar", exigirSesion, controladorReservas.guardarEdicion);
   router.get(

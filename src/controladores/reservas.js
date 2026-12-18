@@ -13,6 +13,25 @@ function crearControladorReservas(servicioReservas) {
     });
   }
 
+  async function mostrarAutor(req, res) {
+    const autor = await servicioReservas.obtenerAutor(
+      req.params.id,
+      req.session.usuario.id,
+    );
+    res.render("reservas/autor", {
+      titulo: "Cuenta creadora",
+      autor,
+    });
+  }
+
+  async function autorApi(req, res) {
+    const autor = await servicioReservas.obtenerAutor(
+      req.params.id,
+      req.session.usuario.id,
+    );
+    res.json({ autor });
+  }
+
   // CONTROLADORES HTML (Sitio Web)
 
   async function listar(req, res) {
@@ -450,6 +469,8 @@ function crearControladorReservas(servicioReservas) {
 
   return {
     estado,
+    mostrarAutor,
+    autorApi,
     listar,
     consultarApi,
     mostrarFormulario,

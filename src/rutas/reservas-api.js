@@ -13,6 +13,7 @@ function crearRouterReservasApi(controlador) {
   // Consultas públicas: no requieren sesión
   router.get("/", controlador.listarApi);
   router.get("/consulta", controlador.consultarApi);
+  router.get("/:id/autor", exigirSesion, controlador.autorApi);
   router.get("/:id", controlador.obtenerApi);
 
   // Escrituras protegidas: exigimos sesión antes de validar y modificar

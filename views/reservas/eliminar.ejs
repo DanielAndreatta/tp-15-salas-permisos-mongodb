@@ -17,6 +17,7 @@
         <% } %>
 
             <form action="/reservas/<%= reserva.id %>/eliminar" method="post">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <!-- Campo oculto requerido por el controlador -->
                 <input type="hidden" name="confirmar" value="si">
                 <button type="submit" style="background-color: #d9534f;">Confirmar eliminación</button>
