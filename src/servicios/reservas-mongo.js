@@ -197,7 +197,9 @@ function crearServicioReservasMongo() {
     const paginas = Math.ceil(total / limite);
 
     const documentos = await Reserva.find(filtro)
-      .select("propietario estudiante email sala fecha turno personas estado _id")
+      .select(
+        "propietario estudiante email sala fecha turno personas estado _id",
+      )
       .sort(ordenMongo)
       .skip(salto)
       .limit(limite)

@@ -6,9 +6,7 @@ function crearManejadorErrores({ vistaFormulario, tituloFormulario }) {
 
     if ([401, 403, 404].includes(error.estadoPermiso)) {
       if (req.path.startsWith("/api/")) {
-        return res
-          .status(error.estadoPermiso)
-          .json({ error: error.message });
+        return res.status(error.estadoPermiso).json({ error: error.message });
       }
       return res.status(error.estadoPermiso).render("no-encontrado", {
         titulo: "Acción no disponible",

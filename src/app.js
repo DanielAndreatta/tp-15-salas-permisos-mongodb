@@ -1,4 +1,5 @@
 const express = require("express");
+const helmet = require("helmet");
 const { protegerFormularios } = require("./middleware/csrf");
 const expressLayouts = require("express-ejs-layouts");
 const morgan = require("morgan");
@@ -29,6 +30,7 @@ function crearApp({ servicioReservas, formatoRegistro }) {
   app.set("views", path.join(__dirname, "..", "views"));
   app.set("layout", "layouts/main");
 
+  app.use(helmet({ contentSecurityPolicy: false }));
   app.use(morgan(formatoRegistro));
   app.use(crearIdentificadorSolicitud());
   app.use(medirDuracion);
